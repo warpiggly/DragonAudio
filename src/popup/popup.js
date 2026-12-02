@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, EQ_BANDS, METER_PORT, MSG, RANGE, TARGET } from '../shared/constants.js';
+import { DEFAULT_SETTINGS, EQ_BANDS, METER_PORT, MODULES, MSG, RANGE, TARGET } from '../shared/constants.js';
 import { loadSettings, saveSettings } from '../shared/settings.js';
 import { travelToVolume, volumeToTravel, volumeZone } from '../shared/volume.js';
 import { setLang, t, translateDom } from './i18n.js';
@@ -32,7 +32,20 @@ const ui = {
   viewPanels: Array.from(document.querySelectorAll('[data-view-panel]')),
   presets: $('presets'),
   aboutVersion: $('aboutVersion'),
+  recPanel: $('recPanel'),
+  recBtn: $('recBtn'),
+  recTime: $('recTime'),
+  recState: $('recState'),
+  recModeSeg: $('recModeSeg'),
+  recFormatSeg: $('recFormatSeg'),
+  slots: $('slots'),
+  shelf: $('moduleShelf'),
 };
+
+// Tarjetas de módulo (montadas una vez) y tarjetas de slot vacío (una por slot).
+const moduleCards = Object.fromEntries(
+  MODULES.map((id) => [id, ui.shelf.querySelector(`[data-module="${id}"]`)]));
+const emptyCards = [];
 
 // Presets: cada uno es un parche de settings. Se aplican tal cual con commit().
 const PRESETS = [
@@ -61,6 +74,7 @@ const PRESETS = [
 // Páginas donde Chrome no deja capturar audio.
 const BLOCKED_URL = /^(chrome|edge|brave|opera|about|devtools|view-source|chrome-extension):|^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)/i;
 const UI_PREFS_KEY = 'dragonAudio.ui';
+const REC_TICK_MS = 500;
 
 let settings = { ...DEFAULT_SETTINGS };
 let tab = null;
@@ -69,6 +83,10 @@ let captureState = 'idle';
 let engineAlive = false;
 let meterPort = null;
 let notice = null;
+let recording = null;
+let recBusy = false;
+let recTimer = 0;
+let blocked = false;
 const controls = {};
 
 const toBackground = (type, payload = {}) =>
@@ -285,6 +303,8 @@ function applyLang() {
   });
   applyTheme();
   setCaptureUi(captureState);
+  renderSlots();
+  renderRec();
   renderNotice();
 }
 
@@ -325,8 +345,9 @@ async function refreshStatus() {
   const res = await toBackground(MSG.STATUS).catch(() => null);
   const tabs = res?.tabs ?? [];
   engineAlive = tabs.length > 0;
-  capturing = tabs.includes(tab.id);
-  setCaptureUi(capturing ? 'on' : 'idle');
+  capturing = tabs.includes(tab?.id);
+  if (!blocked) setCaptureUi(capturing ? 'on' : 'idle');
+  setRec(res?.rec);
 }
 
 async function startCapture() {
@@ -355,7 +376,160 @@ async function stopCapture() {
   engineAlive = (res?.tabs ?? []).length > 0;
   disconnectMeter();
   setCaptureUi('idle');
+  await refreshStatus();
 }
+
+// ── Slots ──
+function emptyCard(slot) {
+  if (emptyCards[slot]) return emptyCards[slot];
+  const card = document.createElement('section');
+  card.className = 'card card--empty';
+  card.dataset.rack = '';
+  card.innerHTML = '<header class="card__head"><span class="card__hint" data-i18n="slot.emptyHint"></span></header>';
+  addScrews([card]);
+  return (emptyCards[slot] = card);
+}
+
+function slotPicker(slot, current) {
+  const select = document.createElement('select');
+  select.className = 'slot-pick';
+  select.setAttribute('aria-label', t('slot.aria', { n: slot + 1 }));
+  [...MODULES, ''].forEach((id) => select.add(new Option(t(id ? `module.${id}` : 'module.empty'), id)));
+  select.value = current ?? '';
+  select.addEventListener('change', () => placeModule(slot, select.value || null));
+  return select;
+}
+
+function renderSlots() {
+  const cards = settings.slots.map((id, slot) => {
+    const card = id ? moduleCards[id] : emptyCard(slot);
+    const head = card.querySelector('.card__head');
+    head.querySelector('.slot-pick')?.remove();
+    head.prepend(slotPicker(slot, id));
+    translateDom(card);
+    return card;
+  });
+  ui.slots.replaceChildren(...cards);
+  MODULES.filter((id) => !settings.slots.includes(id)).forEach((id) => ui.shelf.append(moduleCards[id]));
+}
+
+// Elegir un módulo que ya está en otro slot los intercambia.
+function placeModule(slot, id) {
+  const slots = [...settings.slots];
+  const from = id ? slots.indexOf(id) : -1;
+  if (from >= 0) slots[from] = slots[slot];
+  slots[slot] = id;
+  commit({ slots });
+  renderSlots();
+}
+
+// ── Grabadora ──
+function setRecPref(patch) {
+  if (recording?.active) return;
+  commit({ rec: { ...settings.rec, ...patch } });
+  renderRec();
+}
+
+function recUiState() {
+  if (recBusy) return 'busy';
+  if (recording?.saving) return 'saving';
+  if (recording?.active) return recording.tabId === tab?.id ? 'on' : 'other';
+  return 'idle';
+}
+
+function formatElapsed(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const mm = String(Math.floor(total / 60) % 60).padStart(2, '0');
+  const ss = String(total % 60).padStart(2, '0');
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function markSeg(seg, attr, value, disabled) {
+  seg.querySelectorAll(`[data-${attr}]`).forEach((b) => {
+    b.setAttribute('aria-checked', b.dataset[attr] === value);
+    b.disabled = disabled;
+  });
+}
+
+function renderRec() {
+  const state = recUiState();
+  const live = state === 'on' || state === 'other';
+  const mode = live ? recording.mode : settings.rec.mode;
+  const format = (live && recording.format) || settings.rec.format;
+  ui.recPanel.dataset.rec = state === 'other' ? 'on' : state;
+  ui.recPanel.dataset.mode = mode;
+  app.dataset.rec = live ? 'on' : 'idle';
+  ui.recState.textContent = t(`rec.${state}`);
+  ui.recTime.textContent = live ? formatElapsed(Date.now() - recording.startedAt) : '00:00';
+  ui.recBtn.title = t(live ? 'rec.stop' : 'rec.start');
+  ui.recBtn.setAttribute('aria-label', ui.recBtn.title);
+  ui.recBtn.disabled = blocked || state === 'busy' || state === 'saving';
+  markSeg(ui.recModeSeg, 'mode', mode, live);
+  markSeg(ui.recFormatSeg, 'format', format, live);
+}
+
+// Mientras graba: reloj cada medio segundo. Mientras guarda: consulta el estado.
+function setRec(next) {
+  const wasSaving = recording?.saving;
+  recording = next?.active || next?.saving ? next : null;
+  if (wasSaving && !recording) showNotice('rec.done', {}, 'info');
+  clearInterval(recTimer);
+  recTimer = recording ? setInterval(recording.saving ? refreshStatus : renderRec, REC_TICK_MS) : 0;
+  renderRec();
+}
+
+async function startRec() {
+  recBusy = true;
+  renderRec();
+  hideNotice();
+  const wasCapturing = capturing;
+  try {
+    await saveSettings(settings);
+    let streamId;
+    // El video exige una captura nueva con imagen: se suelta la de solo audio.
+    if (settings.rec.mode === 'video' || !capturing) {
+      if (capturing) {
+        disconnectMeter();
+        await toBackground(MSG.CAPTURE_STOP, { tabId: tab.id, keepAlive: true });
+        capturing = false;
+      }
+      streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
+    }
+    const res = await toBackground(MSG.REC_START, { tabId: tab.id, streamId, name: hostOf(tab.url) });
+    if (!res?.ok) throw new Error(res?.error || 'empty response');
+    capturing = true;
+    engineAlive = true;
+    setCaptureUi('on');
+    connectMeter();
+    recBusy = false;
+    setRec(res.rec);
+  } catch (e) {
+    recBusy = false;
+    showNotice('error.rec', { msg: String(e?.message || e) });
+    await refreshStatus();
+    if (wasCapturing && !capturing) await startCapture();
+    renderRec();
+  }
+}
+
+async function stopRec() {
+  recBusy = true;
+  renderRec();
+  const res = await toBackground(MSG.REC_STOP).catch(() => null);
+  recBusy = false;
+  setRec(res?.rec);
+}
+
+ui.recBtn.addEventListener('click', () => (recording?.active ? stopRec() : startRec()));
+ui.recModeSeg.addEventListener('click', (e) => {
+  const mode = e.target.closest('[data-mode]')?.dataset.mode;
+  if (mode) setRecPref({ mode });
+});
+ui.recFormatSeg.addEventListener('click', (e) => {
+  const format = e.target.closest('[data-format]')?.dataset.format;
+  if (format) setRecPref({ format });
+});
 
 // ── Vúmetro ──
 const meter = createMeter($('meter'));
@@ -403,8 +577,8 @@ ui.langSeg.addEventListener('click', (e) => {
   rememberUiPrefs();
 });
 ui.reset.addEventListener('click', () => {
-  const { autoCapture, theme, lang } = settings;
-  commit({ ...structuredClone(DEFAULT_SETTINGS), autoCapture, theme, lang });
+  const { autoCapture, theme, lang, slots, rec } = settings;
+  commit({ ...structuredClone(DEFAULT_SETTINGS), autoCapture, theme, lang, slots, rec });
   syncControls();
 });
 
@@ -419,6 +593,7 @@ function hostOf(url) {
 
 async function init() {
   addScrews(document.querySelectorAll('[data-rack]'));
+  translateDom(ui.shelf);
   startMagic(document.getElementById('magicCanvas'));
   settings = await loadSettings();
   applyLang();
@@ -432,8 +607,10 @@ async function init() {
   ui.host.textContent = hostOf(tab?.url);
 
   if (!tab?.id || (tab.url && BLOCKED_URL.test(tab.url))) {
+    blocked = true;
     setCaptureUi('blocked');
     ui.power.disabled = true;
+    await refreshStatus();
     showNotice('notice.blocked', {}, 'info');
     return;
   }

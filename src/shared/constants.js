@@ -18,6 +18,9 @@ export const MSG = {
   ENGINE_SETTINGS: 'engine:settings',
   ENGINE_STATUS: 'engine:status',
   ENGINE_IDLE: 'engine:idle',
+  REC_START: 'rec:start',
+  REC_STOP: 'rec:stop',
+  REC_SAVE: 'rec:save',
 };
 
 export const METER_PORT = 'meter';
@@ -51,7 +54,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoCapture: true,
   theme: 'dark',
   lang: 'en',
+  slots: ['eq', 'fx', 'rec'],
+  rec: { mode: 'audio', format: 'mp3' },
 });
+
+// Módulos que caben en los 3 slots del rack. null = slot vacío.
+export const MODULES = ['eq', 'fx', 'rec'];
+export const SLOT_COUNT = 3;
+export const REC_MODES = ['audio', 'video'];
+export const REC_FORMATS = ['mp3', 'wav'];
 
 export const THEMES = ['dark', 'light'];
 export const LANGS = ['en', 'es'];

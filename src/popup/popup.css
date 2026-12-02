@@ -110,12 +110,16 @@ body {
   color: var(--text);
   font: 12px/1.3 var(--serif);
   user-select: none;
-  overflow: hidden;
+  max-height: 600px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--card-edge) transparent;
 }
 
 /* ── Fondo general: dragón sobre montañas, difuminado ────── */
 .scenery {
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
@@ -912,6 +916,119 @@ button { font: inherit; color: inherit; cursor: pointer; }
   font-size: 8.5px;
   color: var(--muted);
 }
+
+/* ── Slots: 3 huecos del rack, módulo a elección ───────── */
+.slots { display: flex; flex-direction: column; gap: 7px; }
+.shelf[hidden] { display: none; }
+
+/* El selector hace de título de la tarjeta. */
+.slot-pick {
+  appearance: none;
+  max-width: 62%;
+  margin: 0;
+  padding: 1px 16px 1px 0;
+  border: 0;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--accent) 50%) right 5px center / 4px 4px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--accent) 50%) right 1px center / 4px 4px no-repeat;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.slot-pick:hover { color: var(--accent-hi); }
+.slot-pick option { background: var(--bg); color: var(--text); letter-spacing: 1px; }
+
+.card--empty { padding-bottom: 9px; }
+.card--empty .card__head { margin-bottom: 0; }
+.card--empty .slot-pick { color: var(--faint); }
+.card--empty .screw--bl,
+.card--empty .screw--br { display: none; }
+
+/* ── Módulo Grabador ───────────────────────────────────── */
+.rec {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+}
+
+.rec__btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 2px solid var(--card-edge);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 36%, var(--knob-a), var(--knob-b));
+  box-shadow: inset 0 1px 0 rgba(255, 230, 170, 0.1), 0 3px 8px var(--shadow);
+  transition: border-color 0.2s, transform 0.15s;
+}
+
+.rec__btn:hover { border-color: var(--red); transform: scale(1.04); }
+.rec__btn:active { transform: scale(0.98); }
+.rec__btn:disabled { opacity: 0.4; cursor: default; transform: none; border-color: var(--card-edge); }
+
+.rec__dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--red) 60%, transparent);
+  transition: border-radius 0.2s, width 0.2s, height 0.2s;
+}
+
+.rec[data-rec='on'] .rec__btn { border-color: var(--red); }
+.rec[data-rec='on'] .rec__dot { width: 15px; height: 15px; border-radius: 3px; animation: pulse 0.9s infinite alternate; }
+.rec[data-rec='busy'] .rec__dot,
+.rec[data-rec='saving'] .rec__dot { background: var(--accent); animation: pulse 0.6s infinite alternate; }
+
+.rec__info { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+
+.rec__time {
+  font: 700 17px var(--mono);
+  letter-spacing: 2px;
+  color: var(--accent-soft);
+}
+
+.rec[data-rec='on'] .rec__time { color: var(--danger-text); }
+
+.rec__state {
+  font-size: 9px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Audio → elige MP3/WAV. Video → formato fijo (MP4 o WebM según Chrome). */
+.rec__video-fmt {
+  display: none;
+  font: 9px var(--mono);
+  letter-spacing: 1px;
+  color: var(--faint);
+}
+
+.rec[data-mode='video'] .rec__format { display: none; }
+.rec[data-mode='video'] .rec__video-fmt { display: inline; }
+
+.seg button:disabled { opacity: 0.5; cursor: default; }
+
+/* Aviso de grabación visible aunque el Grabador no esté en un slot. */
+.tabline__rec {
+  display: none;
+  font: 700 9px var(--mono);
+  letter-spacing: 1px;
+  color: var(--danger-text);
+  animation: pulse 0.9s infinite alternate;
+}
+
+.app[data-rec='on'] .tabline__rec { display: inline; }
 
 /* ── Vista 3 · Acerca de ───────────────────────────────── */
 .card--about {

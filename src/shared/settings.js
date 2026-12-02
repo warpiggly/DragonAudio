@@ -1,9 +1,24 @@
-import { DEFAULT_SETTINGS, EQ_BANDS, LANGS, LEGACY_STORAGE_KEY, RANGE, STORAGE_KEY, THEMES } from './constants.js';
+import {
+  DEFAULT_SETTINGS, EQ_BANDS, LANGS, LEGACY_STORAGE_KEY, MODULES, RANGE, REC_FORMATS, REC_MODES, SLOT_COUNT,
+  STORAGE_KEY, THEMES,
+} from './constants.js';
 
 const oneOf = (v, list, fallback) => (list.includes(v) ? v : fallback);
 
 const clamp = (v, { min, max }, fallback) =>
   Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+
+// Cada módulo una sola vez; desconocidos → vacío.
+function sanitizeSlots(raw) {
+  if (!Array.isArray(raw)) return DEFAULT_SETTINGS.slots.slice();
+  const seen = new Set();
+  return Array.from({ length: SLOT_COUNT }, (_, i) => {
+    const id = raw[i];
+    if (!MODULES.includes(id) || seen.has(id)) return null;
+    seen.add(id);
+    return id;
+  });
+}
 
 export function sanitizeSettings(raw = {}) {
   const d = DEFAULT_SETTINGS;
@@ -22,6 +37,11 @@ export function sanitizeSettings(raw = {}) {
     autoCapture: raw.autoCapture ?? d.autoCapture,
     theme: oneOf(raw.theme, THEMES, d.theme),
     lang: oneOf(raw.lang, LANGS, d.lang),
+    slots: sanitizeSlots(raw.slots),
+    rec: {
+      mode: oneOf(raw.rec?.mode, REC_MODES, d.rec.mode),
+      format: oneOf(raw.rec?.format, REC_FORMATS, d.rec.format),
+    },
   };
 }
 

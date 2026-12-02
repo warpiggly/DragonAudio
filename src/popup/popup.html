@@ -55,11 +55,12 @@
     <div class="tabline">
       <span class="led" aria-hidden="true"></span>
       <span class="tabline__host" id="tabHost">—</span>
+      <span class="tabline__rec" data-i18n="rec.badge" aria-hidden="true"></span>
       <span class="tabline__state" id="tabState" data-i18n="capture.idle"></span>
     </div>
 
     <!-- ========== VISTA 1 · MIXER ========== -->
-    <!-- Volumen + EQ + FX + preferencias. Es el núcleo de la app. -->
+    <!-- Volumen fijo + 3 slots (EQ / FX / Grabador, a gusto) + preferencias. -->
     <div class="view view--mixer" data-view-panel="mixer" role="tabpanel">
 
       <section class="card hero" data-rack data-i18n-aria="volume.aria">
@@ -70,23 +71,8 @@
         <div class="hero__meter" id="meter"></div>
       </section>
 
-      <section class="card" data-rack aria-labelledby="eqTitle">
-        <header class="card__head">
-          <h2 id="eqTitle" data-i18n="eq.title"></h2>
-          <button class="icon-btn" id="eqReset" type="button" data-i18n-title="eq.reset">↺</button>
-        </header>
-        <div class="eq" id="eq"></div>
-      </section>
-
-      <section class="card" data-rack aria-labelledby="fxTitle">
-        <header class="card__head">
-          <h2 id="fxTitle" data-i18n="fx.title"></h2>
-          <button class="chip chip--led" id="bypassBtn" type="button" aria-pressed="true" data-i18n-title="fx.bypass">
-            <span class="led" aria-hidden="true"></span>FX
-          </button>
-        </header>
-        <div class="fx" id="fx"></div>
-      </section>
+      <!-- Rack de 3 slots: popup.js mueve aquí los módulos elegidos. -->
+      <div class="slots" id="slots"></div>
 
       <footer class="foot">
         <label class="switch" data-i18n-title="foot.autoHint">
@@ -149,11 +135,55 @@
         </div>
 
         <p class="about__credit" data-i18n="about.credit"></p>
+        <p class="about__credit" data-i18n="about.lame"></p>
       </section>
     </div>
 
     <div class="notice" id="notice" role="status" hidden></div>
   </main>
+
+  <!-- Módulos de slot. Los no colocados esperan aquí, ocultos y ya montados.
+       El selector de cada cabecera (.slot-pick) lo crea popup.js. -->
+  <div class="shelf" id="moduleShelf" hidden>
+    <section class="card" data-rack data-module="eq">
+      <header class="card__head">
+        <button class="icon-btn" id="eqReset" type="button" data-i18n-title="eq.reset">↺</button>
+      </header>
+      <div class="eq" id="eq"></div>
+    </section>
+
+    <section class="card" data-rack data-module="fx">
+      <header class="card__head">
+        <button class="chip chip--led" id="bypassBtn" type="button" aria-pressed="true" data-i18n-title="fx.bypass">
+          <span class="led" aria-hidden="true"></span>FX
+        </button>
+      </header>
+      <div class="fx" id="fx"></div>
+    </section>
+
+    <section class="card" data-rack data-module="rec">
+      <header class="card__head">
+        <div class="seg" role="radiogroup" id="recModeSeg" data-i18n-aria="rec.mode">
+          <button type="button" role="radio" data-mode="audio" data-i18n="rec.audio"></button>
+          <button type="button" role="radio" data-mode="video" data-i18n="rec.video"></button>
+        </div>
+      </header>
+      <div class="rec" id="recPanel" data-rec="idle" data-i18n-title="rec.hint">
+        <button class="rec__btn" id="recBtn" type="button" data-i18n-title="rec.start">
+          <span class="rec__dot" aria-hidden="true"></span>
+        </button>
+        <div class="rec__info">
+          <span class="rec__time" id="recTime">00:00</span>
+          <span class="rec__state" id="recState" role="status"></span>
+        </div>
+        <div class="seg rec__format" role="radiogroup" id="recFormatSeg" data-i18n-aria="rec.format">
+          <button type="button" role="radio" data-format="mp3">MP3</button>
+          <button type="button" role="radio" data-format="wav">WAV</button>
+        </div>
+        <span class="rec__video-fmt" data-i18n="rec.videoFmt"></span>
+      </div>
+    </section>
+  </div>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

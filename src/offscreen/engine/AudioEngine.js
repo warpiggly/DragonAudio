@@ -6,9 +6,13 @@ import { createPitch, PITCH_WORKLET_URL } from './effects/pitch.js';
 import { createReverb } from './effects/reverb.js';
 import { createMeter } from './meter.js';
 
+const PCM_TAP_URL = new URL('../worklets/pcm-tap.worklet.js', import.meta.url).href;
+const PCM_TAP_PROCESSOR = 'dragon-pcm-tap';
+
 // Un solo motor para todas las pestañas capturadas:
 //   pestañas → bus → EQ → pitch → paneo → reverb → master → altavoces
-//                                                        └→ medidor
+//                                                        ├→ medidor
+//                                                        └→ grabadora
 export class AudioEngine {
   constructor({ onTabEnded } = {}) {
     this.ctx = null;
@@ -33,6 +37,10 @@ export class AudioEngine {
       workletReady = false;
       console.warn('[DragonAudio] pitch no disponible', e);
     }
+    this.tapReady = await ctx.audioWorklet.addModule(PCM_TAP_URL).then(() => true, (e) => {
+      console.warn('[DragonAudio] grabación WAV/MP3 no disponible', e);
+      return false;
+    });
 
     this.ctx = ctx;
     this.bus = ctx.createGain();
@@ -52,13 +60,15 @@ export class AudioEngine {
     this.#apply();
   }
 
-  async addTab(tabId, streamId) {
+  async addTab(tabId, streamId, { video = false } = {}) {
     await this.init();
     if (this.tabs.has(tabId)) return;
 
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } },
-      video: false,
+      video: video
+        ? { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId, maxWidth: 1920, maxHeight: 1080, maxFrameRate: 30 } }
+        : false,
     });
     const source = this.ctx.createMediaStreamSource(stream);
     source.connect(this.bus);
@@ -92,6 +102,56 @@ export class AudioEngine {
     this.chain.forEach((fx) => fx.update(this.settings, bypass));
   }
 
+  // Salida final (con efectos) como MediaStream para MediaRecorder.
+  recordStream() {
+    if (!this.recDest) {
+      this.recDest = this.ctx.createMediaStreamDestination();
+      this.chain[this.chain.length - 1].output.connect(this.recDest);
+    }
+    return this.recDest.stream;
+  }
+
+  get sampleRate() {
+    return this.ctx.sampleRate;
+  }
+
+  // Salida final como PCM estéreo. stop() resuelve tras el último bloque.
+  pcmTap(onBlock) {
+    if (!this.tapReady) throw new Error('PCM recorder not available');
+    const node = new AudioWorkletNode(this.ctx, PCM_TAP_PROCESSOR, {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      channelCount: 2,
+      channelCountMode: 'explicit',
+    });
+    const out = this.chain[this.chain.length - 1].output;
+    let ended;
+    const done = new Promise((resolve) => { ended = resolve; });
+    node.port.onmessage = ({ data }) => {
+      if (data.left.length) onBlock(data.left, data.right);
+      if (data.last) ended();
+    };
+    out.connect(node);
+    node.connect(this.ctx.destination);
+    return {
+      stop: async () => {
+        node.port.postMessage('stop');
+        await done;
+        out.disconnect(node);
+        node.disconnect();
+      },
+    };
+  }
+
+  videoTrack(tabId) {
+    return this.tabs.get(tabId)?.stream.getVideoTracks()[0] ?? null;
+  }
+
+  dropVideo(tabId) {
+    const stream = this.tabs.get(tabId)?.stream;
+    stream?.getVideoTracks().forEach((t) => { t.stop(); stream.removeTrack(t); });
+  }
+
   get tabIds() {
     return [...this.tabs.keys()];
   }
@@ -104,6 +164,7 @@ export class AudioEngine {
     this.tabIds.forEach((id) => this.removeTab(id));
     await this.ctx?.close().catch(() => {});
     this.ctx = null;
+    this.recDest = null;
     this.ready = null;
   }
 }
